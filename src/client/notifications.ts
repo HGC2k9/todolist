@@ -5,7 +5,7 @@
 
 export function getVnDateParts(dateOrMsOrStr: any) {
   let ms: number;
-  if (!dateOrMsOrStr) {
+  if (dateOrMsOrStr === undefined || dateOrMsOrStr === null || dateOrMsOrStr === '') {
     ms = Date.now();
   } else if (typeof dateOrMsOrStr === 'number') {
     ms = dateOrMsOrStr;
@@ -27,7 +27,7 @@ export function getVnDateParts(dateOrMsOrStr: any) {
         timeStr: `${pad(hours)}:${pad(minutes)}`,
         dateStr: `${year}-${pad(month + 1)}-${pad(day)}`,
         inputStr: `${year}-${pad(month + 1)}-${pad(day)}T${pad(hours)}:${pad(minutes)}`,
-        dayOfWeek: new Date(year, month, day).getDay()
+        dayOfWeek: new Date(Date.UTC(year, month, day)).getUTCDay()
       };
     }
     const d = new Date(s);
@@ -56,7 +56,7 @@ export function formatVnTime(dateOrMsOrStr: any): string {
 
 export function calculatePostponedDueDate(currentDueDate: string | null | undefined, addMinutes: number = 15, nowMs: number = Date.now()): string {
   const cur = parseDateSafe(currentDueDate);
-  const baseMs = cur && !isNaN(cur.getTime()) ? cur.getTime() : nowMs;
+  const baseMs = cur && !isNaN(cur.getTime()) ? cur.getTime() : Math.round(nowMs / 60000) * 60000;
   return new Date(baseMs + addMinutes * 60 * 1000).toISOString();
 }
 
@@ -263,6 +263,22 @@ export function isTodoForToday(todo: any, nowMs: number = Date.now()): boolean {
   return getVnDateParts(d).dateStr === vnNow.dateStr;
 }
 
+function uncheckSubtasksAndReset(t: any, nowIso: string) {
+  t.is_completed = 0;
+  t.status = 'todo';
+  t.updated_at = nowIso;
+  if (t.subtasks) {
+    let subs = Array.isArray(t.subtasks) ? t.subtasks : [];
+    if (typeof t.subtasks === 'string') {
+      try { subs = JSON.parse(t.subtasks); } catch { subs = []; }
+    }
+    if (Array.isArray(subs)) {
+      subs.forEach((st: any) => { if (st && typeof st === 'object') st.is_completed = 0; });
+      t.subtasks = subs;
+    }
+  }
+}
+
 export function checkAndResetRecurringTasks(todos: any[], nowMs: number = Date.now()): boolean {
   if (!Array.isArray(todos) || todos.length === 0) return false;
   const vnNow = getVnDateParts(nowMs);
@@ -274,6 +290,7 @@ export function checkAndResetRecurringTasks(todos: any[], nowMs: number = Date.n
   const mondayTime = nowMs - diffToMonday * 24 * 3600 * 1000;
   const currentWeekMondayStr = getVnDateParts(mondayTime).dateStr;
   const isAfterMonday0001 = currentDay !== 1 || vnNow.hours > 0 || vnNow.minutes >= 1;
+  const nowIso = new Date(nowMs).toISOString();
 
   let hasChanges = false;
   for (const t of todos) {
@@ -284,17 +301,7 @@ export function checkAndResetRecurringTasks(todos: any[], nowMs: number = Date.n
 
     if (t.repeat_mode === 'daily') {
       if (isAfter0001Today && lastUpdatedVn.dateStr < todayStr) {
-        t.is_completed = 0;
-        t.status = 'todo';
-        t.updated_at = new Date(nowMs).toISOString();
-        if (t.subtasks) {
-          let subs = Array.isArray(t.subtasks) ? t.subtasks : [];
-          if (typeof t.subtasks === 'string') {
-            try { subs = JSON.parse(t.subtasks); } catch { subs = []; }
-          }
-          subs.forEach((st: any) => { st.is_completed = 0; });
-          t.subtasks = subs;
-        }
+        uncheckSubtasksAndReset(t, nowIso);
         if (t.due_date) {
           const dueVn = getVnDateParts(t.due_date);
           const newVnMs = Date.UTC(vnNow.year, vnNow.month, vnNow.day, dueVn.hours, dueVn.minutes, 0) - (7 * 3600 * 1000);
@@ -308,17 +315,7 @@ export function checkAndResetRecurringTasks(todos: any[], nowMs: number = Date.n
       const upMonTime = lastUpdated.getTime() - upDiffToMon * 24 * 3600 * 1000;
       const upMonStr = getVnDateParts(upMonTime).dateStr;
       if (isAfterMonday0001 && upMonStr < currentWeekMondayStr) {
-        t.is_completed = 0;
-        t.status = 'todo';
-        t.updated_at = new Date(nowMs).toISOString();
-        if (t.subtasks) {
-          let subs = Array.isArray(t.subtasks) ? t.subtasks : [];
-          if (typeof t.subtasks === 'string') {
-            try { subs = JSON.parse(t.subtasks); } catch { subs = []; }
-          }
-          subs.forEach((st: any) => { st.is_completed = 0; });
-          t.subtasks = subs;
-        }
+        uncheckSubtasksAndReset(t, nowIso);
         if (t.due_date) {
           const dueVn = getVnDateParts(t.due_date);
           const dayOffsetFromMonday = dueVn.dayOfWeek === 0 ? 6 : dueVn.dayOfWeek - 1;
@@ -394,13 +391,22 @@ function getNotificationsModule() {
   return {
     notificationsEnabled: localStorage.getItem('notificationsEnabled') !== 'false',
     currentTimeTick: Date.now(),
-    lastNotifiedTimes: {},
-    reminderInterval: null,
+    _lastTickMinute: Math.floor(Date.now() / 60000),
     bgWorker: null,
+
+    advanceClockTickIfNeeded(nowMs = Date.now(), force = false) {
+      const minuteBucket = Math.floor(nowMs / 60000);
+      if (force || minuteBucket !== this._lastTickMinute) {
+        this._lastTickMinute = minuteBucket;
+        this.currentTimeTick = nowMs;
+        return true;
+      }
+      return false;
+    },
 
     getVnDateParts(dateOrMsOrStr) {
       let ms;
-      if (!dateOrMsOrStr) {
+      if (dateOrMsOrStr === undefined || dateOrMsOrStr === null || dateOrMsOrStr === '') {
         ms = Date.now();
       } else if (typeof dateOrMsOrStr === 'number') {
         ms = dateOrMsOrStr;
@@ -422,7 +428,7 @@ function getNotificationsModule() {
             timeStr: pad(hours) + ':' + pad(minutes),
             dateStr: year + '-' + pad(month + 1) + '-' + pad(day),
             inputStr: year + '-' + pad(month + 1) + '-' + pad(day) + 'T' + pad(hours) + ':' + pad(minutes),
-            dayOfWeek: new Date(year, month, day).getDay()
+            dayOfWeek: new Date(Date.UTC(year, month, day)).getUTCDay()
           };
         }
         const d = new Date(s);
@@ -627,6 +633,22 @@ function getNotificationsModule() {
       const mondayTime = nowMs - diffToMonday * 24 * 3600 * 1000;
       const currentWeekMondayStr = this.getVnDateParts(mondayTime).dateStr;
       const isAfterMonday0001 = currentDay !== 1 || vnNow.hours > 0 || vnNow.minutes >= 1;
+      const nowIso = new Date(nowMs).toISOString();
+
+      const resetSubs = (t) => {
+        t.is_completed = 0;
+        t.status = 'todo';
+        t.updated_at = nowIso;
+        if (!t.subtasks) return;
+        let subs = Array.isArray(t.subtasks) ? t.subtasks : [];
+        if (typeof t.subtasks === 'string') {
+          try { subs = JSON.parse(t.subtasks); } catch { subs = []; }
+        }
+        if (Array.isArray(subs)) {
+          subs.forEach(st => { if (st && typeof st === 'object') st.is_completed = 0; });
+          t.subtasks = subs;
+        }
+      };
 
       let hasChanges = false;
       for (const t of this.todos) {
@@ -637,17 +659,7 @@ function getNotificationsModule() {
 
         if (t.repeat_mode === 'daily') {
           if (isAfter0001Today && lastUpdatedVn.dateStr < todayStr) {
-            t.is_completed = 0;
-            t.status = 'todo';
-            t.updated_at = new Date(nowMs).toISOString();
-            if (t.subtasks) {
-              let subs = Array.isArray(t.subtasks) ? t.subtasks : [];
-              if (typeof t.subtasks === 'string') {
-                try { subs = JSON.parse(t.subtasks); } catch { subs = []; }
-              }
-              subs.forEach(st => { st.is_completed = 0; });
-              t.subtasks = subs;
-            }
+            resetSubs(t);
             if (t.due_date) {
               const dueVn = this.getVnDateParts(t.due_date);
               const newVnMs = Date.UTC(vnNow.year, vnNow.month, vnNow.day, dueVn.hours, dueVn.minutes, 0) - (7 * 3600 * 1000);
@@ -661,17 +673,7 @@ function getNotificationsModule() {
           const upMonTime = lastUpdated.getTime() - upDiffToMon * 24 * 3600 * 1000;
           const upMonStr = this.getVnDateParts(upMonTime).dateStr;
           if (isAfterMonday0001 && upMonStr < currentWeekMondayStr) {
-            t.is_completed = 0;
-            t.status = 'todo';
-            t.updated_at = new Date(nowMs).toISOString();
-            if (t.subtasks) {
-              let subs = Array.isArray(t.subtasks) ? t.subtasks : [];
-              if (typeof t.subtasks === 'string') {
-                try { subs = JSON.parse(t.subtasks); } catch { subs = []; }
-              }
-              subs.forEach(st => { st.is_completed = 0; });
-              t.subtasks = subs;
-            }
+            resetSubs(t);
             if (t.due_date) {
               const dueVn = this.getVnDateParts(t.due_date);
               const dayOffsetFromMonday = dueVn.dayOfWeek === 0 ? 6 : dueVn.dayOfWeek - 1;
@@ -759,8 +761,8 @@ function getNotificationsModule() {
           const workerUrl = URL.createObjectURL(blob);
           this.bgWorker = new Worker(workerUrl);
           this.bgWorker.onmessage = (e) => {
-            if (e.data === 'TICK') {
-              this.currentTimeTick = Date.now();
+            if (e.data === 'TICK' && this.advanceClockTickIfNeeded()) {
+              this.checkAndResetRecurringTasksLocally();
             }
           };
           this.bgWorker.postMessage('START');
@@ -895,20 +897,25 @@ function getNotificationsModule() {
           const nowIso = new Date(nowMs).toISOString();
           const vnNow = this.getVnDateParts(nowMs);
 
+          const readArray = async (key) => {
+            try {
+              let raw = null;
+              if (Prefs?.get) {
+                const r = await Prefs.get({ key });
+                if (r && typeof r.value === 'string' && r.value.trim()) raw = r.value;
+              }
+              if (!raw) raw = localStorage.getItem(key);
+              const parsed = raw ? JSON.parse(raw) : null;
+              return Array.isArray(parsed) ? parsed : null;
+            } catch {
+              return null;
+            }
+          };
+
           // Đảm bảo nạp đầy đủ todos mới nhất nếu xử lý ngầm lúc vừa mở lại WebView
           if (!Array.isArray(this.todos) || !this.todos.find(t => t.id === taskId)) {
-            try {
-              let rawTodos = null;
-              if (Prefs?.get) {
-                const res = await Prefs.get({ key: 'local_todos' });
-                if (res && typeof res.value === 'string' && res.value.trim()) rawTodos = res.value;
-              }
-              if (!rawTodos) rawTodos = localStorage.getItem('local_todos');
-              if (rawTodos) {
-                const parsed = JSON.parse(rawTodos);
-                if (Array.isArray(parsed)) this.todos = parsed;
-              }
-            } catch {}
+            const loaded = await readArray('local_todos');
+            if (loaded) this.todos = loaded;
           }
 
           const targetTodo = Array.isArray(this.todos) ? this.todos.find(t => t.id === taskId) : null;
@@ -918,18 +925,8 @@ function getNotificationsModule() {
             targetTodo.updated_at = nowIso;
 
             if (!Array.isArray(this.completionHistory) || this.completionHistory.length === 0) {
-              try {
-                let rawHist = null;
-                if (Prefs?.get) {
-                  const hRes = await Prefs.get({ key: 'local_completion_history' });
-                  if (hRes && typeof hRes.value === 'string' && hRes.value.trim()) rawHist = hRes.value;
-                }
-                if (!rawHist) rawHist = localStorage.getItem('local_completion_history');
-                if (rawHist) {
-                  const parsedHist = JSON.parse(rawHist);
-                  if (Array.isArray(parsedHist)) this.completionHistory = parsedHist;
-                }
-              } catch {}
+              const loadedHist = await readArray('local_completion_history');
+              if (loadedHist) this.completionHistory = loadedHist;
             }
 
             if (!Array.isArray(this.completionHistory)) this.completionHistory = [];
@@ -1075,25 +1072,6 @@ function getNotificationsModule() {
           this.handleLocalNotificationAction(notificationAction);
         });
 
-        // Lắng nghe khi app trở lại trạng thái active
-        if (window.Capacitor?.Plugins?.App) {
-          window.Capacitor.Plugins.App.addListener('appStateChange', (state) => {
-            if (state.isActive) {
-              this.syncAllNativeLocalNotifications();
-            }
-          });
-        }
-
-        // Lắng nghe visibilitychange và focus của cửa sổ WebView
-        document.addEventListener('visibilitychange', () => {
-          if (document.visibilityState === 'visible') {
-            this.syncAllNativeLocalNotifications();
-          }
-        });
-        window.addEventListener('focus', () => {
-          this.syncAllNativeLocalNotifications();
-        });
-
         await this.syncAllNativeLocalNotifications();
       } catch (e) {
         console.warn('Native LocalNotifications init error:', e);
@@ -1136,6 +1114,7 @@ function getNotificationsModule() {
     },
 
     _isSyncingLocalNotifications: false,
+    _resyncRequested: false,
     _syncTimeout: null,
 
     syncAllNativeLocalNotifications() {
@@ -1148,7 +1127,10 @@ function getNotificationsModule() {
 
     async _doSyncAllNativeLocalNotifications() {
       if (!window.Capacitor?.isPluginAvailable?.('LocalNotifications')) return;
-      if (this._isSyncingLocalNotifications) return;
+      if (this._isSyncingLocalNotifications) {
+        this._resyncRequested = true;
+        return;
+      }
       this._isSyncingLocalNotifications = true;
 
       try {
@@ -1202,6 +1184,10 @@ function getNotificationsModule() {
         console.warn('syncAllNativeLocalNotifications error:', e);
       } finally {
         this._isSyncingLocalNotifications = false;
+        if (this._resyncRequested) {
+          this._resyncRequested = false;
+          this.syncAllNativeLocalNotifications();
+        }
       }
     }
   };

@@ -4,52 +4,34 @@
 // ============================================================
 
 export const storageScript = /*javascript*/ `
+function safeJsonParse(raw, fallback, validate) {
+  if (typeof raw !== 'string' || !raw.trim()) return fallback;
+  try {
+    const parsed = JSON.parse(raw);
+    return typeof validate === 'function' ? validate(parsed) : (parsed ?? fallback);
+  } catch {
+    return fallback;
+  }
+}
+
+const DEFAULT_CATEGORIES = ['Personal', 'Work', 'Study', 'Health', 'Shopping', 'Finance'];
+const normalizeTodos = (v) => Array.isArray(v)
+  ? v.filter(t => t && typeof t === 'object' && t.id != null && typeof t.title === 'string')
+  : [];
+const normalizeCategories = (v) => (Array.isArray(v) && v.length > 0) ? v.filter(c => typeof c === 'string' && c.trim()) : [...DEFAULT_CATEGORIES];
+const normalizeArray = (v) => Array.isArray(v) ? v.filter(item => item && typeof item === 'object') : [];
+const normalizeObjMap = (v) => (v && typeof v === 'object' && !Array.isArray(v)) ? v : {};
+
 function getStorageModule() {
   return {
-    todos: (() => {
-      try {
-        const local = localStorage.getItem('local_todos');
-        return local ? JSON.parse(local) : [];
-      } catch (e) {
-        return [];
-      }
-    })(),
-
-    categories: (() => {
-      try {
-        const local = localStorage.getItem('local_categories');
-        const cats = local ? JSON.parse(local) : null;
-        return Array.isArray(cats) && cats.length > 0 ? cats : ['Personal', 'Work', 'Study', 'Health', 'Shopping', 'Finance'];
-      } catch (e) {
-        return ['Personal', 'Work', 'Study', 'Health', 'Shopping', 'Finance'];
-      }
-    })(),
-
-    completionHistory: (() => {
-      try {
-        const local = localStorage.getItem('local_completion_history');
-        return local ? JSON.parse(local) : [];
-      } catch (e) {
-        return [];
-      }
-    })(),
-
-    todoImagesMap: (() => {
-      try {
-        const local = localStorage.getItem('local_todo_images');
-        return local ? JSON.parse(local) : {};
-      } catch (e) {
-        return {};
-      }
-    })(),
+    todos: safeJsonParse(localStorage.getItem('local_todos'), [], normalizeTodos),
+    categories: safeJsonParse(localStorage.getItem('local_categories'), [...DEFAULT_CATEGORIES], normalizeCategories),
+    completionHistory: safeJsonParse(localStorage.getItem('local_completion_history'), [], normalizeArray),
+    todoImagesMap: safeJsonParse(localStorage.getItem('local_todo_images'), {}, normalizeObjMap),
 
     todosLoading: false,
     todoSaving: false,
-    activeTab: 'all',
     searchQuery: '',
-    selectedCategory: '',
-    selectedPriority: '',
-    showCompleted: true,
     showModal: false,
     showDeleteModal: false,
     showClearCompletedModal: false,
@@ -57,13 +39,6 @@ function getStorageModule() {
     showAnalyticsModal: false,
     draggedTodo: null,
     todoToDelete: null,
-    deletingTodo: null,
-    showCompletionModal: false,
-    completingTodo: null,
-    completingProofPhoto: null,
-    completingUploadingPhoto: false,
-    trashLoading: false,
-    analyticsLoading: false,
     confirmDialog: {
       show: false,
       title: '',
@@ -72,7 +47,7 @@ function getStorageModule() {
       cancelText: 'Hủy',
       isDanger: false,
       icon: '⚠️',
-      onConfirm: null
+      resolve: null
     },
     editingTodo: null,
     editingTodoImages: [],
@@ -83,7 +58,6 @@ function getStorageModule() {
     lightboxImage: null,
     showLightbox: false,
     activePhotoTodoId: null,
-    completingPhotoName: '',
     compactMode: localStorage.getItem('compactMode') === 'true',
     swipedTodoId: null,
     highlightedTodoId: null,
@@ -93,6 +67,9 @@ function getStorageModule() {
     _pullStartY: 0,
     _pullTouchAxis: '',
     _isPullingRefresh: false,
+    _quickAdding: false,
+    _lastQuickText: '',
+    _isDeletingTodo: false,
 
     todoForm: {
       title: '',
@@ -131,17 +108,17 @@ function getStorageModule() {
       }
     },
 
-    async loadFromPreferences(key, defaultVal) {
+    async loadFromPreferences(key, defaultVal, validate) {
       try {
         const Prefs = window.Capacitor?.Plugins?.Preferences;
         if (Prefs?.get) {
           const res = await Prefs.get({ key });
           if (res && typeof res.value === 'string' && res.value.trim()) {
-            return JSON.parse(res.value);
+            return safeJsonParse(res.value, defaultVal, validate);
           }
         }
         const local = localStorage.getItem(key);
-        if (local) return JSON.parse(local);
+        if (local) return safeJsonParse(local, defaultVal, validate);
       } catch (err) {
         console.warn('loadFromPreferences error:', err);
       }
@@ -160,10 +137,10 @@ function getStorageModule() {
     async initStorage() {
       try {
         const [loadedTodos, loadedCats, loadedHist, loadedImgs] = await Promise.all([
-          this.loadFromPreferences('local_todos', this.todos),
-          this.loadFromPreferences('local_categories', this.categories),
-          this.loadFromPreferences('local_completion_history', this.completionHistory),
-          this.loadFromPreferences('local_todo_images', this.todoImagesMap)
+          this.loadFromPreferences('local_todos', this.todos, normalizeTodos),
+          this.loadFromPreferences('local_categories', this.categories, normalizeCategories),
+          this.loadFromPreferences('local_completion_history', this.completionHistory, normalizeArray),
+          this.loadFromPreferences('local_todo_images', this.todoImagesMap, normalizeObjMap)
         ]);
 
         if (Array.isArray(loadedTodos) && loadedTodos.length > 0) {
@@ -175,7 +152,7 @@ function getStorageModule() {
         if (Array.isArray(loadedHist) && loadedHist.length > 0) {
           this.completionHistory = loadedHist;
         }
-        if (loadedImgs && typeof loadedImgs === 'object') {
+        if (loadedImgs && typeof loadedImgs === 'object' && !Array.isArray(loadedImgs)) {
           this.todoImagesMap = loadedImgs;
         }
       } catch (e) {
@@ -240,7 +217,7 @@ function getStorageModule() {
       if (text.startsWith('/add')) text = text.substring(4).trim();
 
       const tags = [];
-      const tagRegex = /#([a-zA-Z0-9_\u00C0-\u024F\u1E00-\u1EFF]+)/g;
+      const tagRegex = /#([a-zA-Z0-9_\\u00C0-\\u024F\\u1E00-\\u1EFF]+)/g;
       let m;
       while ((m = tagRegex.exec(text)) !== null) {
         tags.push(m[1].toLowerCase());
@@ -248,15 +225,15 @@ function getStorageModule() {
       let cleanText = text.replace(tagRegex, '').trim();
 
       let priority = 'Medium';
-      if (/!high\b/i.test(cleanText)) {
+      if (/!high\\b/i.test(cleanText)) {
         priority = 'High';
-        cleanText = cleanText.replace(/!high\b/gi, '').trim();
-      } else if (/!low\b/i.test(cleanText)) {
+        cleanText = cleanText.replace(/!high\\b/gi, '').trim();
+      } else if (/!low\\b/i.test(cleanText)) {
         priority = 'Low';
-        cleanText = cleanText.replace(/!low\b/gi, '').trim();
-      } else if (/!medium\b/i.test(cleanText)) {
+        cleanText = cleanText.replace(/!low\\b/gi, '').trim();
+      } else if (/!medium\\b/i.test(cleanText)) {
         priority = 'Medium';
-        cleanText = cleanText.replace(/!medium\b/gi, '').trim();
+        cleanText = cleanText.replace(/!medium\\b/gi, '').trim();
       } else {
         const lower = cleanText.toLowerCase();
         if (lower.includes('gấp') || lower.includes('khẩn cấp') || lower.includes('quan trọng') || lower.includes('urgent') || lower.includes('high') || tags.includes('gap')) {
@@ -267,15 +244,15 @@ function getStorageModule() {
       }
 
       let category = 'Personal';
-      if (tags.includes('work') || /họp|báo\s*cáo|dự\s*án|khách|hợp\s*đồng|công\s*việc|task|code|deadline|email|mail|sếp|công\s*ty|văn\s*phòng/i.test(cleanText)) {
+      if (tags.includes('work') || /họp|báo\\s*cáo|dự\\s*án|khách|hợp\\s*đồng|công\\s*việc|task|code|deadline|email|mail|sếp|công\\s*ty|văn\\s*phòng/i.test(cleanText)) {
         category = 'Work';
-      } else if (tags.includes('study') || /học|bài\s*tập|thi|ôn\s*tập|đọc\s*sách|sách|khóa\s*học|nghiên\s*cứu|tiếng\s*anh/i.test(cleanText)) {
+      } else if (tags.includes('study') || /học|bài\\s*tập|thi|ôn\\s*tập|đọc\\s*sách|sách|khóa\\s*học|nghiên\\s*cứu|tiếng\\s*anh/i.test(cleanText)) {
         category = 'Study';
-      } else if (tags.includes('health') || /thuốc|khám|bác\s*sĩ|bệnh|chạy\s*bộ|gym|thể\s*dục|yoga|sức\s*khỏe|uống\s*nước/i.test(cleanText)) {
+      } else if (tags.includes('health') || /thuốc|khám|bác\\s*sĩ|bệnh|chạy\\s*bộ|gym|thể\\s*dục|yoga|sức\\s*khỏe|uống\\s*nước/i.test(cleanText)) {
         category = 'Health';
-      } else if (tags.includes('shopping') || /mua|sắm|chợ|siêu\s*thị|order|đặt\s*hàng|shopping/i.test(cleanText)) {
+      } else if (tags.includes('shopping') || /mua|sắm|chợ|siêu\\s*thị|order|đặt\\s*hàng|shopping/i.test(cleanText)) {
         category = 'Shopping';
-      } else if (tags.includes('finance') || /tiền|lương|hóa\s*đơn|thanh\s*toán|chuyển\s*khoản|ngân\s*hàng|nợ/i.test(cleanText)) {
+      } else if (tags.includes('finance') || /tiền|lương|hóa\\s*đơn|thanh\\s*toán|chuyển\\s*khoản|ngân\\s*hàng|nợ/i.test(cleanText)) {
         category = 'Finance';
       }
 
@@ -288,22 +265,22 @@ function getStorageModule() {
       let targetHour = null;
       let targetMinute = 0;
 
-      if (/\b(ngày mai|mai)\b/i.test(cleanText)) {
+      if (/\\b(ngày mai|mai)\\b/i.test(cleanText)) {
         targetDate += 1;
-        cleanText = cleanText.replace(/\b(ngày mai|mai)\b/gi, '').trim();
-      } else if (/\b(ngày kia|mốt)\b/i.test(cleanText)) {
+        cleanText = cleanText.replace(/\\b(ngày mai|mai)\\b/gi, '').trim();
+      } else if (/\\b(ngày kia|mốt)\\b/i.test(cleanText)) {
         targetDate += 2;
-        cleanText = cleanText.replace(/\b(ngày kia|mốt)\b/gi, '').trim();
-      } else if (/\b(hôm nay|nay)\b/i.test(cleanText)) {
-        cleanText = cleanText.replace(/\b(hôm nay|nay)\b/gi, '').trim();
+        cleanText = cleanText.replace(/\\b(ngày kia|mốt)\\b/gi, '').trim();
+      } else if (/\\b(hôm nay|nay)\\b/i.test(cleanText)) {
+        cleanText = cleanText.replace(/\\b(hôm nay|nay)\\b/gi, '').trim();
       }
 
-      const isAfternoonOrEvening = /\b(tối|chiều)\b/i.test(cleanText);
-      cleanText = cleanText.replace(/\b(tối nay|chiều nay|sáng nay|tối|chiều|sáng)\b/gi, '').trim();
+      const isAfternoonOrEvening = /\\b(tối|chiều)\\b/i.test(cleanText);
+      cleanText = cleanText.replace(/\\b(tối nay|chiều nay|sáng nay|tối|chiều|sáng)\\b/gi, '').trim();
 
-      const kemMatch = cleanText.match(/(\d{1,2})\s*(?:h|:|giờ)\s*kém\s*(\d{1,2})/i);
-      const ruoiMatch = cleanText.match(/(\d{1,2})\s*(?:h|:|giờ)?\s*rưỡi/i);
-      const timeMatch = cleanText.match(/(\d{1,2})(?:h|:)(\d{2})?/i) || cleanText.match(/(\d{1,2})\s*(?:giờ|g)/i);
+      const kemMatch = cleanText.match(/(\\d{1,2})\\s*(?:h|:|giờ)\\s*kém\\s*(\\d{1,2})/i);
+      const ruoiMatch = cleanText.match(/(\\d{1,2})\\s*(?:h|:|giờ)?\\s*rưỡi/i);
+      const timeMatch = cleanText.match(/(\\d{1,2})(?:h|:)(\\d{2})?/i) || cleanText.match(/(\\d{1,2})\\s*(?:giờ|g)/i);
 
       if (kemMatch) {
         let h = parseInt(kemMatch[1], 10) - 1;
@@ -335,10 +312,10 @@ function getStorageModule() {
       }
 
       cleanText = cleanText
-        .replace(/\b(vào\s*lúc|lúc|vào)\b/gi, ' ')
-        .replace(/^(?:hãy|tạo\s*việc|thêm\s*việc|nhắc\s*tôi|nhắc)\s+/gi, ' ')
-        .replace(/\b(?:rưỡi|kém)\b/gi, ' ')
-        .replace(/\s+/g, ' ')
+        .replace(/\\b(vào\\s*lúc|lúc|vào)\\b/gi, ' ')
+        .replace(/^(?:hãy|tạo\\s*việc|thêm\\s*việc|nhắc\\s*tôi|nhắc)\\s+/gi, ' ')
+        .replace(/\\b(?:rưỡi|kém)\\b/gi, ' ')
+        .replace(/\\s+/g, ' ')
         .trim();
 
       if (targetHour !== null) {
@@ -354,40 +331,49 @@ function getStorageModule() {
     async quickAddFromText(rawText) {
       const val = String(rawText || '').trim();
       if (!val) return;
-      const parsed = this.parseQuickTaskText(val);
-      const nowIso = new Date().toISOString();
-      const maxPos = this.todos.reduce((max, t) => Math.max(max, typeof t.position === 'number' ? t.position : 0), 0);
-      const newTodo = {
-        id: this.generateLocalId('task'),
-        title: parsed.title,
-        description: '',
-        category: parsed.category || 'Personal',
-        priority: parsed.priority || 'Medium',
-        repeat_mode: 'none',
-        due_date: parsed.dueDate,
-        is_pinned: 0,
-        pomodoro_mode: 0,
-        subtasks: [],
-        tags: parsed.tags || [],
-        reminder_offset: 0,
-        estimated_minutes: 0,
-        actual_minutes: 0,
-        status: 'todo',
-        is_completed: 0,
-        deleted_at: null,
-        position: maxPos + 1,
-        created_at: nowIso,
-        updated_at: nowIso
-      };
-      this.todos.unshift(newTodo);
-      this.searchQuery = '';
-      await this.persistAllData();
-      if (newTodo.due_date) {
-        this.scheduleNativeLocalNotification(newTodo);
+      if (this._quickAdding && this._lastQuickText === val) return;
+      this._quickAdding = true;
+      this._lastQuickText = val;
+      try {
+        const parsed = this.parseQuickTaskText(val);
+        const title = String(parsed?.title || '').trim();
+        if (!title) return;
+        const nowIso = new Date().toISOString();
+        const maxPos = this.todos.reduce((max, t) => Math.max(max, typeof t.position === 'number' ? t.position : 0), 0);
+        const newTodo = {
+          id: this.generateLocalId('task'),
+          title,
+          description: '',
+          category: parsed.category || 'Personal',
+          priority: parsed.priority || 'Medium',
+          repeat_mode: 'none',
+          due_date: parsed.dueDate,
+          is_pinned: 0,
+          pomodoro_mode: 0,
+          subtasks: [],
+          tags: parsed.tags || [],
+          reminder_offset: 0,
+          estimated_minutes: 0,
+          actual_minutes: 0,
+          status: 'todo',
+          is_completed: 0,
+          deleted_at: null,
+          position: maxPos + 1,
+          created_at: nowIso,
+          updated_at: nowIso
+        };
+        this.searchQuery = '';
+        this.todos.unshift(newTodo);
+        await this.persistAllData();
+        if (newTodo.due_date) {
+          this.scheduleNativeLocalNotification(newTodo);
+        }
+        if (typeof this.playSound === 'function') this.playSound('add');
+        if (typeof this.triggerHaptic === 'function') this.triggerHaptic('success');
+        this.showToast('⚡ Đã tạo nhanh: "' + newTodo.title + '"', 'success');
+      } finally {
+        this._quickAdding = false;
       }
-      if (typeof this.playSound === 'function') this.playSound('add');
-      if (typeof this.triggerHaptic === 'function') this.triggerHaptic('success');
-      this.showToast('⚡ Đã tạo nhanh: "' + newTodo.title + '"', 'success');
     },
 
     // ─── IOS ELASTIC SWIPE-TO-ACTION (TRÁI→PHẢI: HOÃN 15P | PHẢI→TRÁI: HOÀN THÀNH/HOÀN TÁC) ───
@@ -570,7 +556,7 @@ function getStorageModule() {
       if (!todo) return;
       const nowMs = Date.now();
       const cur = todo.due_date ? this.parseDateSafe(todo.due_date) : null;
-      const baseMs = cur && !isNaN(cur.getTime()) ? cur.getTime() : nowMs;
+      const baseMs = cur && !isNaN(cur.getTime()) ? cur.getTime() : Math.round(nowMs / 60000) * 60000;
       const targetMs = baseMs + 15 * 60 * 1000;
       todo.due_date = new Date(targetMs).toISOString();
       todo.reminder_offset = 0;
@@ -578,6 +564,7 @@ function getStorageModule() {
       todo._swipeX = 0;
       todo._swipeFullReady = false;
       this.swipedTodoId = null;
+      if (typeof this.advanceClockTickIfNeeded === 'function') this.advanceClockTickIfNeeded(nowMs, true);
       await this.persistAllData();
       if (typeof this.cancelNativeLocalNotification === 'function') {
         await this.cancelNativeLocalNotification(todo.id);
@@ -780,6 +767,12 @@ function getStorageModule() {
     },
 
     async saveTodo() {
+      if (this.todoSaving) return;
+      const cleanTitle = String(this.todoForm?.title || '').trim();
+      if (!cleanTitle) {
+        if (typeof this.showToast === 'function') this.showToast('Vui lòng nhập tiêu đề công việc!', 'warning');
+        return;
+      }
       this.todoSaving = true;
       try {
         let dueDateISO = null;
@@ -816,8 +809,8 @@ function getStorageModule() {
 
         const nowIso = new Date().toISOString();
         const payload = {
-          title: this.todoForm.title.trim(),
-          description: this.todoForm.description.trim(),
+          title: cleanTitle,
+          description: String(this.todoForm.description || '').trim(),
           category: this.todoForm.category,
           priority: this.todoForm.priority,
           repeat_mode: this.todoForm.repeat_mode,
@@ -992,63 +985,36 @@ function getStorageModule() {
       }
     },
 
-    addSubtaskToForm() {
-      const val = this.newSubtaskInput.trim();
-      if (!val) return;
-      this.todoForm.subtasks.push({
-        id: this.generateLocalId('sub'),
-        title: val,
-        is_completed: 0
-      });
-      this.newSubtaskInput = '';
-      if (typeof this.playSound === 'function') this.playSound('click');
-    },
-
-    removeSubtaskFromForm(index) {
-      this.todoForm.subtasks.splice(index, 1);
-    },
-
-    addTagToForm() {
-      const val = this.newTagInput.trim().replace(/^#/, '');
-      if (!val) return;
-      if (!this.todoForm.tags.includes(val)) {
-        this.todoForm.tags.push(val);
-      }
-      this.newTagInput = '';
-    },
-
-    removeTagFromForm(index) {
-      this.todoForm.tags.splice(index, 1);
-    },
-
     confirmDelete(todo) {
       this.todoToDelete = todo;
-      this.deletingTodo = todo;
       this.showDeleteModal = true;
     },
 
-    async deleteTodoConfirmed() {
-      const target = this.todoToDelete || this.deletingTodo;
-      if (!target) return;
-      const targetId = target.id;
-      const targetItem = this.todos.find(t => t.id === targetId);
-      if (targetItem) {
-        targetItem.deleted_at = new Date().toISOString();
-        targetItem._swipeX = 0;
-        this.swipedTodoId = null;
-        this.cancelNativeLocalNotification(targetId);
-        this.todos = [...this.todos];
-        await this.persistAllData();
-        if (typeof this.triggerHaptic === 'function') this.triggerHaptic('warning');
-        if (typeof this.playSound === 'function') this.playSound('delete');
-        this.showToast('Đã chuyển công việc vào thùng rác', 'info', {
-          label: 'Hoàn tác',
-          onClick: () => this.restoreTodo(targetItem)
-        });
-      }
-      this.showDeleteModal = false;
+    async deleteTodo() {
+      if (this._isDeletingTodo || !this.todoToDelete) return;
+      const targetId = this.todoToDelete.id;
+      this._isDeletingTodo = true;
       this.todoToDelete = null;
-      this.deletingTodo = null;
+      this.showDeleteModal = false;
+      try {
+        const targetItem = this.todos.find(t => t.id === targetId);
+        if (targetItem && !targetItem.deleted_at) {
+          targetItem.deleted_at = new Date().toISOString();
+          targetItem._swipeX = 0;
+          this.swipedTodoId = null;
+          this.cancelNativeLocalNotification(targetId);
+          this.todos = [...this.todos];
+          await this.persistAllData();
+          if (typeof this.triggerHaptic === 'function') this.triggerHaptic('warning');
+          if (typeof this.playSound === 'function') this.playSound('delete');
+          this.showToast('Đã chuyển công việc vào thùng rác', 'info', {
+            label: 'Hoàn tác',
+            onClick: () => this.restoreTodo(targetItem)
+          });
+        }
+      } finally {
+        this._isDeletingTodo = false;
+      }
     },
 
     async restoreTodo(todo) {
@@ -1059,14 +1025,6 @@ function getStorageModule() {
       this.scheduleNativeLocalNotification(todo);
       if (typeof this.playSound === 'function') this.playSound('add');
       this.showToast('Đã khôi phục công việc!');
-    },
-
-    async permanentDeleteTodo(todo) {
-      this.todos = this.todos.filter(t => t.id !== todo.id);
-      delete this.todoImagesMap[todo.id];
-      this.cancelNativeLocalNotification(todo.id);
-      await this.persistAllData();
-      this.showToast('Đã xóa vĩnh viễn công việc');
     },
 
     async clearTrashConfirmed() {
@@ -1081,7 +1039,7 @@ function getStorageModule() {
       this.showToast('Đã dọn sạch thùng rác');
     },
 
-    async clearCompletedConfirmed() {
+    async clearCompleted() {
       const completed = this.todos.filter(t => t.is_completed && !t.deleted_at);
       const nowIso = new Date().toISOString();
       completed.forEach(t => {
@@ -1107,17 +1065,20 @@ function getStorageModule() {
     },
 
     // ─── SAO LƯU & XUẤT/NHẬP DỮ LIỆU CHUẨN IOS WKWEBVIEW ───
+    buildBackupPayload() {
+      return {
+        app: 'ToDoList-Local',
+        version: this.appVersion || '3.7.0',
+        exported_at: new Date().toISOString(),
+        todos: this.todos,
+        categories: this.categories,
+        completion_history: this.completionHistory
+      };
+    },
+
     async exportJsonLocally() {
       try {
-        const payload = {
-          app: 'ToDoList-Local',
-          version: '3.6.2',
-          exported_at: new Date().toISOString(),
-          todos: this.todos,
-          categories: this.categories,
-          completion_history: this.completionHistory
-        };
-        const jsonStr = JSON.stringify(payload, null, 2);
+        const jsonStr = JSON.stringify(this.buildBackupPayload(), null, 2);
         const fileName = 'todolist-backup-' + new Date().toISOString().slice(0, 10) + '.json';
 
         // 1. Thử dùng Web Share API (native iOS Share Sheet -> Lưu vào Tệp / AirDrop)
@@ -1163,15 +1124,7 @@ function getStorageModule() {
 
     async copyBackupToClipboard() {
       try {
-        const payload = {
-          app: 'ToDoList-Local',
-          version: '3.6.2',
-          exported_at: new Date().toISOString(),
-          todos: this.todos,
-          categories: this.categories,
-          completion_history: this.completionHistory
-        };
-        const jsonStr = JSON.stringify(payload, null, 2);
+        const jsonStr = JSON.stringify(this.buildBackupPayload(), null, 2);
         if (navigator.clipboard && navigator.clipboard.writeText) {
           await navigator.clipboard.writeText(jsonStr);
           this.showToast('📋 Đã sao chép dữ liệu JSON vào Clipboard! Hãy dán vào Ghi chú (Notes)', 'success');
@@ -1293,16 +1246,8 @@ function getStorageModule() {
       this.showTrashModal = true;
     },
 
-    async deleteTodo() {
-      await this.deleteTodoConfirmed();
-    },
-
     confirmClearCompleted() {
       this.showClearCompletedModal = true;
-    },
-
-    async clearCompleted() {
-      await this.clearCompletedConfirmed();
     },
 
     async restoreAllTrash() {
@@ -1379,11 +1324,12 @@ function getStorageModule() {
         this.todoForm.subtasks = [];
       }
       this.todoForm.subtasks.push({
-        id: 'st_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+        id: this.generateLocalId('sub'),
         title: val,
         is_completed: 0
       });
       this.newSubtaskInput = '';
+      if (typeof this.playSound === 'function') this.playSound('click');
     },
 
     removeSubtask(idx) {
@@ -1553,14 +1499,6 @@ function getStorageModule() {
     async saveProofDataUrl(dataUrl, fileName = '') {
       if (!dataUrl) return;
       const safeName = fileName || ('proof_' + Date.now() + '.jpg');
-      if (this.showCompletionModal && !this.activePhotoTodoId) {
-        this.completingProofPhoto = dataUrl;
-        this.completingPhotoName = safeName;
-        this.completingUploadingPhoto = false;
-        if (typeof this.triggerHaptic === 'function') this.triggerHaptic('light');
-        return;
-      }
-
       const targetId = this.activePhotoTodoId || this.editingTodo?.id;
       this.activePhotoTodoId = null;
 
@@ -1594,7 +1532,6 @@ function getStorageModule() {
       const file = inputEl?.files?.[0];
       if (!file) return;
       try {
-        this.completingUploadingPhoto = Boolean(this.showCompletionModal && !this.activePhotoTodoId);
         const rawDataUrl = await new Promise((resolve, reject) => {
           const reader = new FileReader();
           reader.onload = () => resolve(String(reader.result || ''));
@@ -1604,7 +1541,6 @@ function getStorageModule() {
         const optimized = await this.compressImageToDataUrl(rawDataUrl);
         await this.saveProofDataUrl(optimized || rawDataUrl, file.name || ('proof_' + Date.now() + '.jpg'));
       } catch (err) {
-        this.completingUploadingPhoto = false;
         this.showToast('Không thể đọc ảnh: ' + (err?.message || err), 'error');
       } finally {
         if (inputEl) inputEl.value = '';
@@ -1671,89 +1607,6 @@ function getStorageModule() {
       if (preferredSource === 'camera' && cam) cam.click();
       else if (img) img.click();
       else if (cam) cam.click();
-    },
-
-    async chooseOrCaptureProofForCompletion(mode) {
-      this.activePhotoTodoId = null;
-      const Cam = window.Capacitor?.Plugins?.Camera;
-      if (Cam?.getPhoto) {
-        try {
-          const photo = await Cam.getPhoto({
-            quality: 82,
-            width: 1280,
-            allowEditing: false,
-            correctOrientation: true,
-            resultType: 'dataUrl',
-            source: mode === 'camera' ? 'CAMERA' : 'PHOTOS'
-          });
-          const rawUri = photo?.dataUrl || (photo?.base64String ? ('data:image/' + (photo.format || 'jpeg') + ';base64,' + photo.base64String) : photo?.webPath);
-          if (rawUri) {
-            const optimized = await this.compressImageToDataUrl(rawUri);
-            await this.saveProofDataUrl(optimized || rawUri, 'proof_' + Date.now() + '.jpg');
-            return;
-          }
-        } catch (err) {
-          const msg = String(err?.message || err || '').toLowerCase();
-          if (msg.includes('cancel') || msg.includes('user')) return;
-        }
-      }
-      if (mode === 'camera') {
-        document.getElementById('todo-camera-input')?.click();
-      } else {
-        document.getElementById('todo-image-input')?.click();
-      }
-    },
-
-    closeCompletionModal() {
-      this.showCompletionModal = false;
-      this.completingTodo = null;
-      this.completingProofPhoto = null;
-      this.completingPhotoName = '';
-      this.completingUploadingPhoto = false;
-    },
-
-    async confirmCompleteTask() {
-      if (!this.completingTodo) return;
-      const todo = this.completingTodo;
-      const proofPhoto = this.completingProofPhoto;
-      const photoName = this.completingPhotoName;
-
-      const uncompletedCount = this.getUncompletedSubtasksCount(todo);
-      if (uncompletedCount > 0) {
-        this.showToast('⚠️ Không thể hoàn thành: còn ' + uncompletedCount + ' việc con chưa xong!', 'error');
-        this.closeCompletionModal();
-        return;
-      }
-
-      this.closeCompletionModal();
-
-      if (proofPhoto) {
-        const fileName = photoName || ('proof_' + Date.now() + '.jpg');
-        const curMap = this.todoImagesMap || {};
-        const prevList = Array.isArray(curMap[todo.id]) ? curMap[todo.id] : [];
-        this.todoImagesMap = {
-          ...curMap,
-          [todo.id]: [
-            ...prevList,
-            {
-              id: 'img_' + Date.now(),
-              image_data: proofPhoto,
-              file_name: fileName,
-              created_at: new Date().toISOString()
-            }
-          ]
-        };
-      }
-
-      await this.executeToggleTodo(todo, 1);
-      try { this.playChime(); } catch {}
-      try { this.triggerConfetti(); } catch {}
-    },
-
-    checkAppVersion(manual = false) {
-      if (manual) {
-        this.showToast('Bạn đang sử dụng phiên bản mới nhất (' + (this.appVersion || '3.6.2') + ')! 🎉', 'success');
-      }
     },
 
     triggerConfetti() {

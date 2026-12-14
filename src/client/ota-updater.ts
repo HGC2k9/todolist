@@ -9,6 +9,33 @@ export interface VersionManifest {
   commit?: string;
   buildTime: string;
   files: string[];
+  hashes?: Record<string, string>;
+}
+
+export async function computeSha256Hex(input: string | ArrayBuffer | Uint8Array): Promise<string> {
+  const cryptoObj = globalThis.crypto;
+  if (!cryptoObj?.subtle) return '';
+  const bytes = typeof input === 'string'
+    ? new TextEncoder().encode(input)
+    : (input instanceof Uint8Array ? input : new Uint8Array(input));
+  const digest = await cryptoObj.subtle.digest('SHA-256', bytes as BufferSource);
+  return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+export async function verifyManifestHashes(
+  entries: { path: string; data: string | ArrayBuffer | Uint8Array }[],
+  hashes?: Record<string, string>
+): Promise<{ valid: boolean; mismatchPath?: string }> {
+  if (!hashes || typeof hashes !== 'object') return { valid: true };
+  for (const entry of entries) {
+    const expected = hashes[entry.path];
+    if (!expected) continue;
+    const actual = await computeSha256Hex(entry.data);
+    if (!actual || actual.toLowerCase() !== String(expected).toLowerCase()) {
+      return { valid: false, mismatchPath: entry.path };
+    }
+  }
+  return { valid: true };
 }
 
 export function parseVersionParts(vStr: string): { major: number; minor: number; patch: number; timestamp: number } {
@@ -147,10 +174,17 @@ function getOtaUpdaterModule() {
     },
 
     initOtaCheck() {
-      // Chạy ngầm sau 1.5s để nhường hoàn toàn luồng khởi động đầu cho giao diện Offline (0ms)
-      setTimeout(() => {
-        this.checkOtaUpdate(false).catch(() => {});
-      }, 1500);
+      // Trì hoãn kiểm tra OTA sau khung hình đầu tiên để nhường 100% tài nguyên cho 0ms First Paint
+      const scheduleCheck = () => {
+        setTimeout(() => {
+          this.checkOtaUpdate(false).catch(() => {});
+        }, 1200);
+      };
+      if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(scheduleCheck, { timeout: 2000 });
+      } else {
+        scheduleCheck();
+      }
     },
 
     async checkOtaUpdate(manual = false) {
@@ -212,15 +246,28 @@ function getOtaUpdaterModule() {
       }
     },
 
+    async computeSha256Hex(input) {
+      try {
+        if (!window.crypto?.subtle) return '';
+        const bytes = typeof input === 'string'
+          ? new TextEncoder().encode(input)
+          : (input instanceof Uint8Array ? input : new Uint8Array(input));
+        const digest = await window.crypto.subtle.digest('SHA-256', bytes);
+        return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+      } catch {
+        return '';
+      }
+    },
+
     async downloadAndApplyOta(manifest) {
+      const FS = window.Capacitor.Plugins.Filesystem;
+      const WV = window.Capacitor.Plugins.WebView;
+      const releaseDir = 'NoCloud/ionic_built_snapshots/' + manifest.version;
       try {
         this.otaStatus = 'downloading';
-        const FS = window.Capacitor.Plugins.Filesystem;
-        const WV = window.Capacitor.Plugins.WebView;
-
-        const releaseDir = 'NoCloud/ionic_built_snapshots/' + manifest.version;
         const filesToDownload = Array.isArray(manifest.files) ? manifest.files : ['index.html'];
         const downloadedFiles = [];
+        const expectedHashes = manifest.hashes && typeof manifest.hashes === 'object' ? manifest.hashes : null;
 
         console.log('[OTA] Bắt đầu tải ' + filesToDownload.length + ' files cho bản ' + manifest.version + '...');
 
@@ -236,12 +283,16 @@ function getOtaUpdaterModule() {
 
             if (isBinary) {
               const blob = await res.blob();
+              const buf = await blob.arrayBuffer();
+              if (expectedHashes && expectedHashes[filePath]) {
+                const hashHex = await this.computeSha256Hex(buf);
+                if (!hashHex || hashHex.toLowerCase() !== String(expectedHashes[filePath]).toLowerCase()) {
+                  throw new Error('SHA-256 mismatch: ' + filePath);
+                }
+              }
               const base64Data = await new Promise((resolve, reject) => {
                 const reader = new FileReader();
-                reader.onloadend = () => {
-                  const dataUrl = reader.result;
-                  resolve(String(dataUrl).split(',')[1]);
-                };
+                reader.onloadend = () => resolve(String(reader.result).split(',')[1]);
                 reader.onerror = reject;
                 reader.readAsDataURL(blob);
               });
@@ -253,6 +304,12 @@ function getOtaUpdaterModule() {
               });
             } else {
               const textData = await res.text();
+              if (expectedHashes && expectedHashes[filePath]) {
+                const hashHex = await this.computeSha256Hex(textData);
+                if (!hashHex || hashHex.toLowerCase() !== String(expectedHashes[filePath]).toLowerCase()) {
+                  throw new Error('SHA-256 mismatch: ' + filePath);
+                }
+              }
               await FS.writeFile({
                 path: targetPath,
                 data: textData,
@@ -266,7 +323,7 @@ function getOtaUpdaterModule() {
             }
           } catch (fileErr) {
             console.error('[OTA] Lỗi tải file: ' + filePath, fileErr);
-            throw new Error('Tải file thất bại: ' + filePath);
+            throw new Error(fileErr?.message || ('Tải file thất bại: ' + filePath));
           }
         }
 
@@ -312,7 +369,10 @@ function getOtaUpdaterModule() {
           onClick: () => window.location.reload()
         });
       } catch (err) {
-        console.error('[OTA] Tải bản cập nhật thất bại, giữ nguyên bản hiện tại:', err.message);
+        if (FS?.rmdir) {
+          FS.rmdir({ path: releaseDir, directory: 'LIBRARY', recursive: true }).catch(() => {});
+        }
+        console.error('[OTA] Tải bản cập nhật thất bại, giữ nguyên bản hiện tại:', err?.message || err);
         this.otaStatus = 'error';
       }
     },

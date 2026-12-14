@@ -1,11 +1,11 @@
 {
   "name": "todolist-local",
-  "version": "3.6.2",
+  "version": "3.7.0",
   "private": true,
   "scripts": {
     "dev": "tsx scripts/serve.ts",
     "build": "tsx scripts/build.ts",
-    "test": "tsx test/recurring.test.ts && tsx test/v2_features.test.ts && tsx test/v3_features.test.ts && tsx test/ota_features.test.ts",
+    "test": "tsx test/recurring.test.ts && tsx test/v2_features.test.ts && tsx test/v3_features.test.ts && tsx test/ota_features.test.ts && tsx test/edge_cases.test.ts",
     "cap:sync": "npm run build && cap sync ios",
     "cap:open": "cap open ios"
   },
@@ -15,7 +15,6 @@
     "@capacitor/cli": "^8.6.0",
     "@capacitor/core": "^8.6.0",
     "@capacitor/filesystem": "^8.1.5",
-    "@capacitor/geolocation": "^8.2.4",
     "@capacitor/haptics": "^8.0.2",
     "@capacitor/ios": "^8.6.0",
     "@capacitor/local-notifications": "^8.3.1",

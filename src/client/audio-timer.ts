@@ -330,18 +330,13 @@ function getAudioTimerModule() {
     async togglePomodoroMode(todo, e) {
       if (e?.stopPropagation) e.stopPropagation();
       if (e?.currentTarget?.blur) e.currentTarget.blur();
+      if (!todo) return;
       const newMode = !Boolean(todo.pomodoro_mode);
       todo.pomodoro_mode = newMode ? 1 : 0;
-      this.saveCachedTodos();
-      try {
-        await this.api('/api/todos/' + todo.id, {
-          method: 'PUT',
-          body: JSON.stringify({ pomodoro_mode: newMode ? 1 : 0 })
-        });
-        this.showToast(newMode ? '🍅 Đã bật Pomodoro cho: ' + todo.title : 'Đã tắt Pomodoro: ' + todo.title, 'info');
-      } catch (err) {
-        this.showToast('Lỗi cập nhật Pomodoro: ' + (err?.message || err), 'error');
-      }
+      todo.updated_at = new Date().toISOString();
+      if (typeof this.persistAllData === 'function') await this.persistAllData();
+      this.triggerHaptic('light');
+      this.showToast(newMode ? '🍅 Đã bật Pomodoro cho: ' + todo.title : 'Đã tắt Pomodoro: ' + todo.title, 'info');
     },
 
     openPomodoro() {
@@ -410,20 +405,10 @@ function getAudioTimerModule() {
 
     async trackTimeForTodo(todo, addedMinutes) {
       if (!todo || !todo.id) return;
-      const currentActual = Number(todo.actual_minutes) || 0;
-      const newActual = currentActual + addedMinutes;
-      todo.actual_minutes = newActual;
-      this.saveCachedTodos();
-
-      try {
-        await this.api('/api/todos/' + todo.id, {
-          method: 'PUT',
-          body: JSON.stringify({ actual_minutes: newActual })
-        });
-        this.showToast('Đã ghi nhận +' + addedMinutes + ' phút tập trung cho: ' + todo.title, 'success');
-      } catch (err) {
-        console.warn('Failed to update actual_minutes:', err);
-      }
+      todo.actual_minutes = (Number(todo.actual_minutes) || 0) + addedMinutes;
+      todo.updated_at = new Date().toISOString();
+      if (typeof this.persistAllData === 'function') await this.persistAllData();
+      this.showToast('Đã ghi nhận +' + addedMinutes + ' phút tập trung cho: ' + todo.title, 'success');
     },
 
     formatTimer(seconds) {

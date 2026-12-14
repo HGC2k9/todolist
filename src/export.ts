@@ -33,7 +33,7 @@ export function formatIcsDate(date: Date): string {
 /**
  * Tạo nội dung file iCalendar (.ics RFC 5545) từ danh sách công việc
  */
-export function generateIcs(todos: Todo[], appUrl = 'https://app.todolists.workers.dev'): string {
+export function generateIcs(todos: Todo[], appUrl = 'https://hgc2k9.github.io/todolist'): string {
   const lines: string[] = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
@@ -68,7 +68,7 @@ export function generateIcs(todos: Todo[], appUrl = 'https://app.todolists.worke
     }
 
     lines.push('BEGIN:VEVENT');
-    lines.push(`UID:task-${todo.id}@todolists.workers.dev`);
+    lines.push(`UID:task-${todo.id}@todolist.local`);
     lines.push(`DTSTAMP:${nowStamp}`);
     lines.push(`DTSTART:${startDateStr}`);
     lines.push(`DTEND:${endDateStr}`);

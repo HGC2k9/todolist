@@ -3,6 +3,8 @@ import {
   parseVersionParts,
   compareVersions,
   verifyBundleIntegrity,
+  computeSha256Hex,
+  verifyManifestHashes,
   fetchWithTimeout,
   applyOtaBasePathSafely
 } from '../src/client/ota-updater';
@@ -147,6 +149,26 @@ async function runAsyncTests() {
   assert.strictEqual(failedCaught, true);
   assert.strictEqual(mockStorage.getItem('ota_active_version'), '3.2.3-20261126100000');
   console.log('  ✅ PASS: ota_active_version được ghi trước setServerBasePath và tự khôi phục nếu lỗi');
+
+  // 7. Kiểm thử xác minh SHA-256 toàn vẹn từng file OTA
+  console.log('  Testing SHA-256 manifest hash verification...');
+  const sampleHtml = '<html><body><script>app()</script></body></html>';
+  const expectedHtmlHash = await computeSha256Hex(sampleHtml);
+  assert.ok(expectedHtmlHash.length === 64, 'SHA-256 hex phải dài đúng 64 ký tự');
+
+  const okHashRes = await verifyManifestHashes(
+    [{ path: 'index.html', data: sampleHtml }],
+    { 'index.html': expectedHtmlHash }
+  );
+  assert.strictEqual(okHashRes.valid, true);
+
+  const badHashRes = await verifyManifestHashes(
+    [{ path: 'index.html', data: sampleHtml + '<!-- tampered -->' }],
+    { 'index.html': expectedHtmlHash }
+  );
+  assert.strictEqual(badHashRes.valid, false);
+  assert.strictEqual(badHashRes.mismatchPath, 'index.html');
+  console.log('  ✅ PASS: SHA-256 verifier phát hiện chính xác file bị hỏng/sửa đổi trước khi apply OTA');
 
   console.log('🎉 TẤT CẢ KIỂM THỬ OTA UPDATE & AUTO-ROLLBACK ĐÃ VƯỢT QUA 100%!\n');
 }

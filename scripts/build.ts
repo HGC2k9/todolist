@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { createHash } from 'node:crypto';
 import { renderHTML } from '../src/frontend';
 import { renderServiceWorker } from '../src/sw';
 
@@ -8,8 +9,60 @@ const VENDOR_LIBS = [
   { name: 'tailwind.js', url: 'https://cdn.tailwindcss.com' },
   { name: 'alpine.min.js', url: 'https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js' },
   { name: 'confetti.browser.min.js', url: 'https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.4/dist/confetti.browser.min.js' },
-  { name: 'sortable.min.js', url: 'https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js' },
 ];
+
+async function compactProductionHtml(rawHtml: string): Promise<string> {
+  let esbuild: any = null;
+  try {
+    esbuild = await import('esbuild');
+  } catch {}
+
+  const preservedBlocks: string[] = [];
+  const hold = (content: string) => {
+    const idx = preservedBlocks.length;
+    preservedBlocks.push(content);
+    return `__BUILD_BLOCK_${idx}__`;
+  };
+
+  let html = rawHtml.replace(/<style\b[^>]*>([\s\S]*?)<\/style>/gi, (full, css: string) => {
+    let minCss = css;
+    if (esbuild?.transformSync) {
+      try {
+        minCss = esbuild.transformSync(css, { loader: 'css', minify: true }).code.trim();
+      } catch {}
+    } else {
+      minCss = css.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map(l => l.trim()).filter(Boolean).join('');
+    }
+    return hold(`<style>${minCss}</style>`);
+  });
+
+  html = html.replace(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi, (full, attrs: string, js: string) => {
+    if (/\bsrc\s*=/.test(attrs) || !js.trim()) return full;
+    let minJs = js;
+    if (esbuild?.transformSync) {
+      try {
+        minJs = esbuild.transformSync(js, {
+          loader: 'js',
+          minifyWhitespace: true,
+          minifySyntax: true,
+          minifyIdentifiers: false
+        }).code.trim();
+      } catch {}
+    } else {
+      minJs = js.split('\n').filter(l => !/^\s*\/\//.test(l)).map(l => l.trim()).filter(Boolean).join('\n');
+    }
+    return hold(`<script${attrs}>${minJs}</script>`);
+  });
+
+  html = html
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .split('\n')
+    .map(l => l.trim())
+    .filter(Boolean)
+    .join('\n');
+
+  return html.replace(/__BUILD_BLOCK_(\d+)__/g, (_, i) => preservedBlocks[Number(i)]);
+}
 
 async function build() {
   console.log('🚀 Bắt đầu quá trình Build Standalone Frontend & iOS Assets...');
@@ -47,8 +100,17 @@ async function build() {
     }
   }
 
+  // 1b. Dọn sạch tàn dư bản server / thư viện thừa khỏi dist/
+  for (const staleRel of ['index.js', 'index.js.map', 'README.md', 'vendor/sortable.min.js']) {
+    const stalePath = path.join(distDir, staleRel);
+    if (fs.existsSync(stalePath)) {
+      fs.unlinkSync(stalePath);
+      console.log(`   🧹 Đã xóa file thừa: dist/${staleRel}`);
+    }
+  }
+
   // 2. Sinh dist/index.html từ renderHTML()
-  console.log('📄 Đang sinh dist/index.html...');
+  console.log('📄 Đang sinh & nén dist/index.html...');
   let html = renderHTML();
 
   // Thay thế các đường dẫn CDN thành file vendor nội bộ (với fallback CDN nếu không có)
@@ -64,10 +126,8 @@ async function build() {
     'src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.4/dist/confetti.browser.min.js"',
     'src="./vendor/confetti.browser.min.js" onerror="this.onerror=null;this.src=\'https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.4/dist/confetti.browser.min.js\'"'
   );
-  html = html.replace(
-    'src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"',
-    'src="./vendor/sortable.min.js" onerror="this.onerror=null;this.src=\'https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js\'"'
-  );
+
+  html = await compactProductionHtml(html);
 
   // Kiểm tra cú pháp an toàn cho toàn bộ embedded script để tránh lỗi trắng màn hình
   const scriptMatches = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)];
@@ -86,7 +146,11 @@ async function build() {
 
   // 3. Sinh Service Worker dist/sw.js
   console.log('⚙️ Đang sinh dist/sw.js...');
-  const swCode = renderServiceWorker();
+  let swCode = renderServiceWorker();
+  try {
+    const esbuild = await import('esbuild');
+    swCode = esbuild.transformSync(swCode, { loader: 'js', minify: true }).code.trim();
+  } catch {}
   fs.writeFileSync(path.join(distDir, 'sw.js'), swCode, 'utf8');
   console.log(`   ✓ Đã tạo dist/sw.js (${Math.round(swCode.length / 1024)} KB)`);
 
@@ -201,15 +265,21 @@ async function build() {
   }
 
   const distFiles = getAllFilesRelative(distDir);
+  const hashes: Record<string, string> = {};
+  for (const rel of distFiles) {
+    const buf = fs.readFileSync(path.join(distDir, rel));
+    hashes[rel] = createHash('sha256').update(buf).digest('hex');
+  }
   const versionData = {
     version: otaVersion,
     appVersion: pkg.version,
     commit: commitHash,
     buildTime: now.toISOString(),
-    files: distFiles
+    files: distFiles,
+    hashes
   };
-  fs.writeFileSync(path.join(distDir, 'version.json'), JSON.stringify(versionData, null, 2), 'utf8');
-  console.log(`   ✓ Đã tạo dist/version.json (${otaVersion}) chứa ${distFiles.length} files`);
+  fs.writeFileSync(path.join(distDir, 'version.json'), JSON.stringify(versionData), 'utf8');
+  console.log(`   ✓ Đã tạo dist/version.json (${otaVersion}) chứa ${distFiles.length} files + SHA-256 hashes`);
 
   console.log('✅ Hoàn tất đóng gói dist/ thành công!');
 }

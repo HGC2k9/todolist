@@ -121,6 +121,7 @@ export function renderHTML(): string {
       overflow-x: hidden;
       position: relative;
       width: 100%;
+      touch-action: manipulation;
     }
     
     html {
@@ -139,11 +140,6 @@ export function renderHTML(): string {
       --sab: env(safe-area-inset-bottom, 0px);
       --sal: env(safe-area-inset-left, 0px);
       --sar: env(safe-area-inset-right, 0px);
-    }
-
-    [x-cloak] {
-      display: none !important;
-      pointer-events: none !important;
     }
 
     /* Padding an toàn cho iOS Dynamic Island & Tai thỏ */
@@ -845,7 +841,7 @@ export function renderHTML(): string {
                 </div>
               </div>
 
-              <p x-show="todo.description && !compactMode" class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1 line-clamp-2" x-text="todo.description"></p>
+              <p x-show="todo.description && !compactMode" class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1 line-clamp-2 break-words [overflow-wrap:anywhere]" x-text="todo.description"></p>
 
               <div class="flex flex-wrap items-center gap-1.5 sm:gap-2" :class="compactMode ? 'mt-1.5' : 'mt-2.5'">
                 <!-- Mức độ ưu tiên với Icon SVG Repo -->
@@ -1031,12 +1027,12 @@ export function renderHTML(): string {
         <div class="space-y-2">
           <template x-for="todo in selectedDateTodos" :key="todo.id">
             <div class="p-3 bg-slate-50 dark:bg-slate-800 rounded-2xl border border-slate-200/80 dark:border-slate-700 flex items-center justify-between gap-2">
-              <div class="flex items-center gap-2">
-                <button @click="toggleTodo(todo, $event)" class="w-5 h-5 rounded-lg border flex items-center justify-center cursor-pointer"
+              <div class="flex items-center gap-2 min-w-0 flex-1">
+                <button @click="toggleTodo(todo, $event)" class="w-5 h-5 flex-shrink-0 rounded-lg border flex items-center justify-center cursor-pointer"
                         :class="todo.is_completed ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-slate-300 dark:border-slate-600'">
                   ${svgIcon('check', 'w-3 h-3', 'x-show="todo.is_completed"')}
                 </button>
-                <span class="text-xs font-bold text-slate-800 dark:text-slate-100" :class="todo.is_completed && 'line-through opacity-60'" x-text="todo.title"></span>
+                <span class="text-xs font-bold text-slate-800 dark:text-slate-100 break-words [overflow-wrap:anywhere]" :class="todo.is_completed && 'line-through opacity-60'" x-text="todo.title"></span>
               </div>
               <span class="text-[10px] font-bold text-slate-400" x-text="formatTodoDueDate(todo).split(',')[0]"></span>
             </div>
@@ -1466,79 +1462,6 @@ export function renderHTML(): string {
 <input id="todo-camera-input" name="todoCameraInput" aria-label="Chụp ảnh minh chứng kết quả" type="file" accept="image/*" capture="environment" class="hidden" @change="handleProofImageSelected($event)" />
 <input id="todo-image-input" name="todoImageInput" aria-label="Tải ảnh minh chứng kết quả" type="file" accept="image/*" class="hidden" @change="handleProofImageSelected($event)" />
 
-<!-- ═══════ MODAL XÁC NHẬN HOÀN THÀNH CÔNG VIỆC KÈM MINH CHỨNG (TÙY CHỌN) ═══════ -->
-<div x-show="showCompletionModal" x-cloak class="fixed inset-0 z-[125] flex items-center justify-center p-4"
-     role="dialog" aria-modal="true" aria-labelledby="completion-modal-title">
-  <div class="fixed inset-0 bg-slate-950/60 backdrop-blur-sm" @click="closeCompletionModal()"
-       x-transition:enter="transition ease-out duration-200" x-transition:enter-start="opacity-0" x-transition:enter-end="opacity-100"
-       x-transition:leave="transition ease-in duration-150" x-transition:leave-start="opacity-100" x-transition:leave-end="opacity-0"></div>
-  <div class="relative w-full max-w-sm bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 text-center"
-       x-transition:enter="transition ease-out duration-200" x-transition:enter-start="opacity-0 scale-95" x-transition:enter-end="opacity-100 scale-100"
-       x-transition:leave="transition ease-in duration-150" x-transition:leave-start="opacity-100 scale-100" x-transition:leave-end="opacity-0 scale-95"
-       @click.stop>
-    
-    <div class="w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-500 mx-auto flex items-center justify-center mb-3">
-      ${svgIcon('check', 'w-6 h-6')}
-    </div>
-
-    <h3 id="completion-modal-title" class="text-base font-bold text-slate-900 dark:text-white mb-1">
-      Xác nhận hoàn thành?
-    </h3>
-    
-    <p class="text-xs font-semibold text-brand-600 dark:text-brand-400 mb-2 truncate px-2" x-text="completingTodo?.title"></p>
-
-    <!-- Cảnh báo nếu công việc đã quá hạn -->
-    <div x-show="completingTodo && isOverdue(completingTodo)" class="mb-3 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-900 text-rose-600 dark:text-rose-400 text-xs font-bold flex items-center gap-2 text-left">
-      <span class="text-base">⚠️</span>
-      <span>Công việc này đã quá hạn! Bạn xác nhận đã hoàn tất muộn?</span>
-    </div>
-
-    <!-- Ô Minh chứng hoàn thành (Tùy chọn: Chụp/Tải ảnh) -->
-    <div class="bg-slate-50 dark:bg-slate-800/60 rounded-2xl p-3 border border-slate-200/80 dark:border-slate-700/80 mb-4 text-left">
-      <div class="flex items-center justify-between mb-1.5">
-        <label class="text-[11px] font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1">
-          <span>📸</span>
-          <span>Ảnh minh chứng kết quả</span>
-        </label>
-        <span class="text-[10px] text-slate-400">(không bắt buộc)</span>
-      </div>
-
-      <!-- Preview ảnh nếu đã chọn -->
-      <div x-show="completingProofPhoto" class="relative inline-block mb-2">
-        <img :src="completingProofPhoto" @click.stop="openLightbox(completingProofPhoto, $event)" class="w-20 h-20 object-cover bg-slate-100 dark:bg-slate-800 rounded-xl border border-emerald-400 shadow-sm cursor-pointer hover:opacity-90 transition" alt="Minh chứng" />
-        <button type="button" @click.stop="completingProofPhoto=null; completingPhotoName=''" aria-label="Xóa ảnh xem trước" class="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-rose-500 text-white flex items-center justify-center shadow-md cursor-pointer hover:bg-rose-600">
-          ${svgIcon('close', 'w-3 h-3')}
-        </button>
-      </div>
-
-      <div x-show="!completingProofPhoto" class="flex items-center gap-2">
-        <button type="button" @click="chooseOrCaptureProofForCompletion('camera')"
-                class="flex-1 py-2 px-2.5 rounded-xl bg-white dark:bg-slate-700 hover:bg-slate-100 dark:hover:bg-slate-600 border border-slate-200 dark:border-slate-600 text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer shadow-xs">
-          <span>📷 Chụp ảnh</span>
-        </button>
-        <button type="button" @click="chooseOrCaptureProofForCompletion('album')"
-                class="flex-1 py-2 px-2.5 rounded-xl bg-white dark:bg-slate-700 hover:bg-slate-100 dark:hover:bg-slate-600 border border-slate-200 dark:border-slate-600 text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer shadow-xs">
-          <span>🖼️ Chọn ảnh</span>
-        </button>
-      </div>
-    </div>
-
-    <!-- Action Buttons -->
-    <div class="flex gap-2">
-      <button type="button" @click="closeCompletionModal()"
-              class="flex-1 h-10 px-3 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-bold rounded-xl text-xs hover:bg-slate-50 dark:hover:bg-slate-800 transition active:scale-95 inline-flex items-center justify-center cursor-pointer">
-        Huỷ
-      </button>
-      <button type="button" @click="confirmCompleteTask()"
-              :disabled="completingUploadingPhoto"
-              class="flex-1 h-10 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs shadow-md shadow-emerald-600/25 transition active:scale-95 inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50">
-        ${svgIcon('refresh', 'spinner w-3.5 h-3.5', 'x-show="completingUploadingPhoto"')}
-        <span x-text="completingUploadingPhoto ? 'Đang lưu...' : 'Xác nhận đã xong ✓'"></span>
-      </button>
-    </div>
-  </div>
-</div>
-
 <!-- ═══════ CONFIRM DELETE MODAL ═══════ -->
 <div x-show="showDeleteModal" x-cloak class="fixed inset-0 z-[200] flex items-center justify-center p-4"
      role="dialog" aria-modal="true" aria-labelledby="delete-modal-title">
@@ -1554,7 +1477,7 @@ export function renderHTML(): string {
     </div>
     <h3 id="delete-modal-title" class="text-base font-bold mb-1.5">Xác nhận xoá công việc?</h3>
     <p class="text-xs text-slate-500 dark:text-slate-400 mb-5">
-      Công việc "<strong x-text="deletingTodo?.title" class="text-slate-800 dark:text-slate-200"></strong>" sẽ được chuyển vào Thùng rác. Bạn có thể bấm [Hoàn tác] ngay hoặc khôi phục lại bất kỳ lúc nào.
+      Công việc "<strong x-text="todoToDelete?.title" class="text-slate-800 dark:text-slate-200 break-words [overflow-wrap:anywhere]"></strong>" sẽ được chuyển vào Thùng rác. Bạn có thể bấm [Hoàn tác] ngay hoặc khôi phục lại bất kỳ lúc nào.
     </p>
     <div class="flex gap-2.5">
       <button @click="showDeleteModal=false" class="flex-1 h-10 px-3 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-bold rounded-xl text-xs hover:bg-slate-50 dark:hover:bg-slate-800 transition active:scale-95 inline-flex items-center justify-center">Huỷ</button>
@@ -1729,10 +1652,7 @@ export function renderHTML(): string {
 
     <!-- Trash List -->
     <div class="flex-1 overflow-y-auto space-y-2 py-3 pr-1">
-      <div x-show="trashLoading" class="text-center py-8 text-xs text-slate-400 font-bold animate-pulse">
-        Đang tải danh sách thùng rác...
-      </div>
-      <div x-show="!trashLoading && trashTodos.length === 0" class="text-center py-10 text-slate-400">
+      <div x-show="trashTodos.length === 0" class="text-center py-10 text-slate-400">
         <span class="text-3xl block mb-2">🎉</span>
         <p class="text-xs font-bold">Thùng rác hiện đang trống sạch sẽ!</p>
       </div>
@@ -1993,11 +1913,7 @@ export function renderHTML(): string {
     </div>
 
     <div class="flex-1 overflow-y-auto space-y-4 py-4 pr-1">
-      <div x-show="analyticsLoading" class="text-center py-10 text-xs text-slate-400 font-bold animate-pulse">
-        Đang phân tích dữ liệu công việc...
-      </div>
-
-      <div x-show="!analyticsLoading && analyticsData" class="space-y-4">
+      <div x-show="analyticsData" class="space-y-4">
         <!-- 4 KPI Cards -->
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           <div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 text-center">
@@ -2267,67 +2183,50 @@ function app() {
 
     get sortedTodos() {
       if (!this.todos || this.todos.length === 0) return [];
-      let list = this.todos.filter(t => !t.deleted_at);
-      return list.sort((a, b) => {
-        const aCompleted = a.is_completed ? 1 : 0;
-        const bCompleted = b.is_completed ? 1 : 0;
-        const aOverdue = this.isOverdue(a) ? 1 : 0;
-        const bOverdue = this.isOverdue(b) ? 1 : 0;
+      const activeList = this.todos.filter(t => !t.deleted_at);
+      if (activeList.length <= 1) return activeList;
 
-        const getGroup = (isComp, isOver) => {
-          if (isComp) return 2;
-          if (isOver) return 1;
-          return 0;
-        };
+      // Precompute numeric sort metadata in O(N) to eliminate repeated Date allocations inside O(N log N) sort
+      const sortBy = this.sortBy || 'due_date-asc';
+      const meta = new Map();
+      for (let i = 0; i < activeList.length; i++) {
+        const t = activeList[i];
+        const comp = t.is_completed ? 1 : 0;
+        const over = (!comp && this.isOverdue(t)) ? 1 : 0;
+        const dueT = t.due_date ? new Date(t.due_date).getTime() : NaN;
+        const crtT = new Date(t.created_at).getTime() || 0;
+        meta.set(t, {
+          group: comp ? 2 : (over ? 1 : 0),
+          pin: t.is_pinned ? 1 : 0,
+          dueMs: isNaN(dueT) ? null : dueT,
+          createdMs: crtT,
+          pos: typeof t.position === 'number' ? t.position : 0
+        });
+      }
 
-        const groupA = getGroup(aCompleted, aOverdue);
-        const groupB = getGroup(bCompleted, bOverdue);
-
-        if (groupA !== groupB) {
-          return groupA - groupB;
-        }
-
-        const aPinned = a.is_pinned ? 1 : 0;
-        const bPinned = b.is_pinned ? 1 : 0;
-        if (aPinned !== bPinned) {
-          return bPinned - aPinned;
-        }
-
-        const sortBy = this.sortBy || 'due_date-asc';
+      return activeList.sort((a, b) => {
+        const mA = meta.get(a);
+        const mB = meta.get(b);
+        if (mA.group !== mB.group) return mA.group - mB.group;
+        if (mA.pin !== mB.pin) return mB.pin - mA.pin;
 
         if (sortBy === 'custom') {
-          const posA = typeof a.position === 'number' ? a.position : 0;
-          const posB = typeof b.position === 'number' ? b.position : 0;
-          if (posA !== posB) return posA - posB;
+          if (mA.pos !== mB.pos) return mA.pos - mB.pos;
         } else if (sortBy === 'due_date-desc') {
-          if (a.due_date && b.due_date) {
-            const tA = new Date(a.due_date).getTime();
-            const tB = new Date(b.due_date).getTime();
-            if (!isNaN(tA) && !isNaN(tB) && tA !== tB) return tB - tA;
-          }
-          if (a.due_date && !b.due_date) return -1;
-          if (!a.due_date && b.due_date) return 1;
+          if (mA.dueMs !== null && mB.dueMs !== null && mA.dueMs !== mB.dueMs) return mB.dueMs - mA.dueMs;
+          if (mA.dueMs !== null && mB.dueMs === null) return -1;
+          if (mA.dueMs === null && mB.dueMs !== null) return 1;
         } else if (sortBy === 'created_at-desc') {
-          const cA = new Date(a.created_at).getTime() || 0;
-          const cB = new Date(b.created_at).getTime() || 0;
-          if (cA !== cB) return cB - cA;
+          if (mA.createdMs !== mB.createdMs) return mB.createdMs - mA.createdMs;
         } else if (sortBy === 'created_at-asc') {
-          const cA = new Date(a.created_at).getTime() || 0;
-          const cB = new Date(b.created_at).getTime() || 0;
-          if (cA !== cB) return cA - cB;
+          if (mA.createdMs !== mB.createdMs) return mA.createdMs - mB.createdMs;
         } else {
-          if (a.due_date && b.due_date) {
-            const tA = new Date(a.due_date).getTime();
-            const tB = new Date(b.due_date).getTime();
-            if (!isNaN(tA) && !isNaN(tB) && tA !== tB) return tA - tB;
-          }
-          if (a.due_date && !b.due_date) return -1;
-          if (!a.due_date && b.due_date) return 1;
+          if (mA.dueMs !== null && mB.dueMs !== null && mA.dueMs !== mB.dueMs) return mA.dueMs - mB.dueMs;
+          if (mA.dueMs !== null && mB.dueMs === null) return -1;
+          if (mA.dueMs === null && mB.dueMs !== null) return 1;
         }
 
-        const cA = new Date(a.created_at).getTime() || 0;
-        const cB = new Date(b.created_at).getTime() || 0;
-        return cB - cA;
+        return mB.createdMs - mA.createdMs;
       });
     },
 
@@ -2497,7 +2396,7 @@ function app() {
       });
     },
 
-    // ── CORE LIFECYCLE & HANDLERS ──
+    // ── CORE LIFECYCLE & HANDLERS (0MS FIRST PAINT + DEFERRED BACKGROUND SYNC) ──
     async init() {
       const unlockAudio = () => {
         try {
@@ -2514,71 +2413,34 @@ function app() {
       window.addEventListener('touchstart', unlockAudio, { once: true, passive: true });
       window.addEventListener('click', unlockAudio, { once: true, passive: true });
 
-      if (window.Capacitor?.Plugins?.SplashScreen) {
-        try {
-          await window.Capacitor.Plugins.SplashScreen.hide();
-        } catch {}
-      }
-      setTimeout(() => {
-        document.querySelectorAll('[x-cloak]').forEach(el => el.removeAttribute('x-cloak'));
-      }, 300);
-
-      // Đánh dấu app khởi chạy thành công và hủy timer Boot Guard
+      // Đánh dấu app khởi chạy thành công ngay trên khung hình đầu tiên (0ms First Paint từ localStorage)
       window.__APP_BOOTED__ = true;
       if (window.__OTA_BOOT_TIMER__) {
         clearTimeout(window.__OTA_BOOT_TIMER__);
         window.__OTA_BOOT_TIMER__ = null;
       }
 
-      // Khởi động kiểm tra OTA ngầm (non-blocking, timeout 4s)
-      this.initOtaCheck();
+      this.advanceClockTickIfNeeded(Date.now(), true);
+      setTimeout(() => {
+        document.querySelectorAll('[x-cloak]').forEach(el => el.removeAttribute('x-cloak'));
+      }, 300);
 
-      if (window.Capacitor?.Plugins?.StatusBar) {
-        try {
-          const { StatusBar, Style } = window.Capacitor.Plugins;
-          await StatusBar.setStyle({ style: this.darkMode ? Style.Dark : Style.Light });
-        } catch {}
-      }
-
-      if (window.Capacitor?.Plugins?.App) {
-        try {
-          window.Capacitor.Plugins.App.addListener('appStateChange', (state) => {
-            if (state && state.isActive) {
-              this.checkAndResetRecurringTasksLocally();
-            }
-          });
-        } catch {}
-      }
-
-      // Khởi tạo lưu trữ cục bộ 0ms
-      await this.initStorage();
-      this.checkAndResetRecurringTasksLocally();
-
-      // Khởi tạo thông báo cục bộ Native trên thiết bị
-      this.initNativeLocalNotifications().catch(() => {});
-      this.syncAllNativeLocalNotifications();
-
-      // Bắt đầu background timer worker & Ticker phản ứng thời gian thực 1s
-      this.startBackgroundTimerWorker();
-      this.currentTimeTick = Date.now();
-      let lastRecurringCheckMinute = this.getVnDateParts(this.currentTimeTick).inputStr;
+      // Ticker kiểm tra đổi phút & reset hàng ngày/tuần (chỉ kích hoạt re-render Alpine khi đổi phút để giữ 60fps)
       setInterval(() => {
-        const now = Date.now();
-        this.currentTimeTick = now;
-        const currentMinute = this.getVnDateParts(now).inputStr;
-        if (currentMinute !== lastRecurringCheckMinute) {
-          lastRecurringCheckMinute = currentMinute;
+        if (this.advanceClockTickIfNeeded(Date.now())) {
           this.checkAndResetRecurringTasksLocally();
         }
       }, 1000);
 
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
+          this.advanceClockTickIfNeeded(Date.now(), true);
           this.checkAndResetRecurringTasksLocally();
           this.syncAllNativeLocalNotifications();
         }
       });
       window.addEventListener('focus', () => {
+        this.advanceClockTickIfNeeded(Date.now(), true);
         this.checkAndResetRecurringTasksLocally();
         this.syncAllNativeLocalNotifications();
       });
@@ -2605,6 +2467,51 @@ function app() {
           }
         }
       });
+
+      // Đẩy toàn bộ tác vụ nền (Preferences merge, Native Plugins, LocalNotifications, OTA) ra sau First Paint
+      const runDeferredStartup = async () => {
+        if (window.Capacitor?.Plugins?.SplashScreen) {
+          window.Capacitor.Plugins.SplashScreen.hide().catch(() => {});
+        }
+        if (window.Capacitor?.Plugins?.StatusBar) {
+          try {
+            const { StatusBar, Style } = window.Capacitor.Plugins;
+            StatusBar.setStyle({ style: this.darkMode ? Style.Dark : Style.Light }).catch(() => {});
+          } catch {}
+        }
+        if (window.Capacitor?.Plugins?.App) {
+          try {
+            window.Capacitor.Plugins.App.addListener('appStateChange', (state) => {
+              if (state && state.isActive) {
+                this.advanceClockTickIfNeeded(Date.now(), true);
+                this.checkAndResetRecurringTasksLocally();
+                this.syncAllNativeLocalNotifications();
+              }
+            });
+          } catch {}
+        }
+
+        await this.initStorage();
+        this.checkAndResetRecurringTasksLocally();
+        this.startBackgroundTimerWorker();
+        this.initNativeLocalNotifications().catch(() => {});
+        this.syncAllNativeLocalNotifications();
+        this.initOtaCheck();
+      };
+
+      const scheduleAfterPaint = () => {
+        if (typeof window.requestIdleCallback === 'function') {
+          window.requestIdleCallback(() => { runDeferredStartup().catch(() => {}); }, { timeout: 250 });
+        } else {
+          setTimeout(() => { runDeferredStartup().catch(() => {}); }, 0);
+        }
+      };
+
+      if (typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(() => scheduleAfterPaint());
+      } else {
+        scheduleAfterPaint();
+      }
     },
 
     refreshDataManual(e) {
@@ -2624,9 +2531,7 @@ function app() {
       this.isDraggingModal = false;
       this.showDeleteModal = false;
       this.showClearCompletedModal = false;
-      this.showLogoutModal = false;
       this.showAboutModal = false;
-      this.showDownloadModal = false;
       this.showTrashModal = false;
       this.showPomodoroModal = false;
       this.showAnalyticsModal = false;
@@ -2658,20 +2563,6 @@ function app() {
         this.modalDragY = 0;
       } else {
         this.modalDragY = 0;
-      }
-    },
-
-    async installPWA() {
-      if (this.deferredInstallPrompt) {
-        this.deferredInstallPrompt.prompt();
-        const { outcome } = await this.deferredInstallPrompt.userChoice;
-        if (outcome === 'accepted') {
-          this.showToast('Cài đặt ứng dụng thành công! 🎉', 'success');
-          this.showDownloadModal = false;
-        }
-        this.deferredInstallPrompt = null;
-      } else {
-        this.showToast('Vui lòng bấm biểu tượng Cài đặt trên thanh địa chỉ URL!', 'info');
       }
     },
 
