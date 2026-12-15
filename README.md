@@ -52,17 +52,21 @@ ToDoList/
 │   └── generate-all-icons.ts
 ├── src/
 │   ├── client/
-│   │   ├── storage.ts         # Lưu trữ cục bộ, CRUD, Backup/Restore JSON & .ics
-│   │   ├── notifications.ts   # Rolling Queue, Actionable Notification (MARK_DONE), UTC+7
-│   │   ├── audio-timer.ts     # Pomodoro, Đồng hồ đếm ngược & Web Audio API
-│   │   └── ota-updater.ts     # Cơ chế OTA qua GitHub Pages & Auto-Rollback
-│   ├── frontend.ts        # Giao diện SPA (HTML/Tailwind/Alpine)
-│   ├── sw.ts              # Service Worker cache offline
+│   │   ├── state.ts           # Store chính, khởi tạo 0ms First Paint, Memoized sortedTodos & SW guard
+│   │   ├── task-list.ts       # Template danh sách việc, bộ lọc, Lịch & Bottom Tab Bar
+│   │   ├── swipe-gesture.ts   # Cử chỉ iOS Edge-Zone Swipe (GPU 60fps), Pull-to-Refresh & Drag
+│   │   ├── modals.ts          # Hệ thống Modal / Bottom Sheet & Lightbox
+│   │   ├── storage.ts         # Lưu trữ cục bộ, CRUD cục bộ, Backup/Restore JSON & .ics
+│   │   ├── notifications.ts   # Rolling Queue, Actionable Notification (MARK_DONE / SNOOZE_10M)
+│   │   ├── audio-timer.ts     # Pomodoro, Đồng hồ đếm ngược & Web Audio API fallback
+│   │   └── ota-updater.ts     # Cơ chế OTA qua GitHub Pages, SHA-256 & Auto-Rollback
+│   ├── frontend.ts        # Trình lắp ráp SPA (HTML/CSS/Tailwind/Alpine)
+│   ├── sw.ts              # Service Worker (chỉ bật trên Web, tắt hoàn toàn trên Native iOS)
 │   ├── export.ts          # Xuất/nhập JSON & tạo file lịch .ics
-│   ├── utils.ts           # Streak & bóc tách công việc tiếng Việt
+│   ├── utils.ts           # Nguồn dùng chung: UTC+7, Recurring, Rolling Queue, Streak, NLP
 │   ├── types.ts           # TypeScript types
 │   └── version.ts         # Nguồn chân lý duy nhất cho SemVer (APP_VERSION)
-├── test/                  # Bộ Unit Tests (recurring, v2, v3/notifications, ota)
+├── tests/                 # Bộ Unit Tests, Edge Cases & Headless Chrome E2E (375x812, 430x932)
 ├── capacitor.config.ts    # Cấu hình Capacitor iOS (capacitor://localhost)
 └── package.json
 ```

@@ -1,4 +1,5 @@
 import UIKit
+import AVFoundation
 import Capacitor
 
 @UIApplicationMain
@@ -7,7 +8,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        // Override point for customization after application launch.
+        // Cho phép âm thanh thông báo/hiệu ứng trộn cùng nhạc nền đang phát trên iPhone
+        try? AVAudioSession.sharedInstance().setCategory(.ambient, options: .mixWithOthers)
         return true
     }
 

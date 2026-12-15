@@ -1,10 +1,19 @@
 // ============================================================
-// Service Worker — To-Do List (PWA Offline Cache & Auto-Update)
+// Service Worker — To-Do List (Web PWA Offline Cache Only)
+// Tách biệt hoàn toàn khỏi Capacitor Native iOS để tránh xung đột OTA
 // ============================================================
+
+export function shouldRegisterServiceWorker(win: any): boolean {
+  if (!win) return false;
+  if (win.Capacitor?.isNativePlatform?.()) return false;
+  const proto = String(win.location?.protocol || '').toLowerCase();
+  if (proto === 'capacitor:' || proto === 'ionic:' || proto === 'file:') return false;
+  return Boolean(win.navigator && 'serviceWorker' in win.navigator && (proto === 'https:' || proto === 'http:'));
+}
 
 export function renderServiceWorker(): string {
   return /*javascript*/ `
-const CACHE_NAME = 'todolist-local-v32';
+const CACHE_NAME = 'todolist-local-v33';
 const STATIC_ASSETS = [
   '/',
   '/manifest.json',
@@ -46,7 +55,8 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
 
-  // Không can thiệp API
+  // Chỉ cache request Web HTTP/HTTPS thông thường; bỏ qua Capacitor/Native scheme & API
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
   if (url.pathname.startsWith('/api/')) return;
 
   // Đối với navigation / trang chính: LUÔN LẤY BẢN MỚI TỪ MẠNG TRƯỚC (Network-First)

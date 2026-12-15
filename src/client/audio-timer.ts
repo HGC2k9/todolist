@@ -32,6 +32,29 @@ function getAudioTimerModule() {
       } catch {}
     },
 
+    playNotificationPreview(soundFile) {
+      try {
+        const ctx = this.initAudioContext();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+        const freqs = soundFile === 'soft_chime.wav' ? [587.33, 880] : (soundFile === 'crisp_click.wav' ? [1200, 620] : [880, 1318.5]);
+        const dur = soundFile === 'crisp_click.wav' ? 0.08 : 0.28;
+        freqs.forEach((f, idx) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = soundFile === 'crisp_click.wav' ? 'triangle' : 'sine';
+          osc.frequency.setValueAtTime(f, now + idx * 0.06);
+          gain.gain.setValueAtTime(0, now + idx * 0.06);
+          gain.gain.linearRampToValueAtTime(0.2, now + idx * 0.06 + 0.01);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.06 + dur);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now + idx * 0.06);
+          osc.stop(now + idx * 0.06 + dur + 0.02);
+        });
+      } catch {}
+    },
+
     setNotificationSound(soundFile) {
       const allowed = ['pop_ding.wav', 'soft_chime.wav', 'crisp_click.wav'];
       const chosen = allowed.includes(soundFile) ? soundFile : 'pop_ding.wav';
@@ -42,9 +65,9 @@ function getAudioTimerModule() {
         try {
           const audio = new Audio('/sounds/' + chosen);
           audio.volume = 0.65;
-          audio.play().catch(() => this.playSound('click'));
+          audio.play().catch(() => this.playNotificationPreview(chosen));
         } catch {
-          this.playSound('click');
+          this.playNotificationPreview(chosen);
         }
       }
       if (typeof this.syncAllNativeLocalNotifications === 'function') {

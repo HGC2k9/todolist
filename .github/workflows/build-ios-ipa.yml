@@ -25,6 +25,11 @@ jobs:
           npm ci || npm install
           chmod -R +x node_modules/.bin || true
 
+      - name: Type Check & Unit Tests
+        run: |
+          npx tsc --noEmit
+          npm test
+
       - name: Build Web Frontend
         run: npm run build
 

@@ -1,11 +1,12 @@
 {
   "name": "todolist-local",
-  "version": "3.7.0",
+  "version": "3.8.0",
   "private": true,
   "scripts": {
     "dev": "tsx scripts/serve.ts",
     "build": "tsx scripts/build.ts",
-    "test": "tsx test/recurring.test.ts && tsx test/v2_features.test.ts && tsx test/v3_features.test.ts && tsx test/ota_features.test.ts && tsx test/edge_cases.test.ts",
+    "test": "tsx tests/core.test.ts && tsx tests/notifications_ota.test.ts && tsx tests/edge_cases.test.ts",
+    "test:e2e": "node tests/e2e.mjs",
     "cap:sync": "npm run build && cap sync ios",
     "cap:open": "cap open ios"
   },
